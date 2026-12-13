@@ -739,6 +739,37 @@ class ProfileUtils:
         except Exception as e:
             logger.error(e)
 
+    def web_search_api_key(self, provider_type: str):
+        """
+        获取网络搜索的 API_Key (需要指定 provider_type)
+
+        Args:
+        - provider_type:    哪家供应商的 API_Key
+        """
+        try:
+            if self.web_search_engine() in EndPoints.runtime["web_search_support_api_key"]:
+                provider_name = provider_type.lower()
+                general_settings = self.app_user_dict["general_settings"]
+                web_search_api_key = general_settings.get(f"web_search_api_key_{provider_name}", "")
+                return web_search_api_key
+            else:
+                return "Disable"
+        except Exception as e:
+            logger.error(e)
+            return "Disable"
+
+    def web_search_api_key_set(self, provider_type: str, api_key: str):
+        """
+        设置网络搜索的 API_Key (需要指定 provider_type)
+        """
+        try:
+            if api_key != "Disable":
+                provider_name = provider_type.lower()
+                self.app_user_dict["general_settings"][f"web_search_api_key_{provider_name}"] = api_key
+                self.conf_save()
+        except Exception as e:
+            logger.error(e)
+
     def web_search_proxy(self):
         """
         是否启用网络搜索代理

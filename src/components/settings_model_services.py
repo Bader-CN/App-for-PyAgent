@@ -90,6 +90,9 @@ class SettingsModelServices:
             ],
             ref=EndPoints.settings["providers_list"],
             on_reorder=cls.callback_providers_reorder,
+            # 撑满 Column 剩余高度: 视口有界 -> Dart 侧 shrinkWrap=false -> 内容超出时可滚动
+            # 不加则拿到主轴无界约束, 列表高度 = 内容高度, 滚轮无效
+            expand=True,
         )
         return blk_all_providers
     

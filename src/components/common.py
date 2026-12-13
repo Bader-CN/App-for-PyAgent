@@ -252,7 +252,7 @@ class MessageUtilsCommon:
         """
         font_family = EndPoints.runtime["app_util_profile"].font_family_code()
         return ft.MarkdownStyleSheet(
-            code_text_style=ft.TextStyle(font_family=font_family, size=12),
+            code_text_style=ft.TextStyle(font_family=font_family, size=13),
         )
 
     @classmethod
@@ -329,7 +329,7 @@ class MessageUtilsCommon:
             a_text_style=ft.TextStyle(font_family=font_family, size=14),
             p_text_style=ft.TextStyle(font_family=font_family, size=14),
             # 行内代码默认是 11.9px + 内置 monospace, 由 code_text_style 来控制
-            code_text_style=ft.TextStyle(font_family=font_family_code, size=12),
+            code_text_style=ft.TextStyle(font_family=font_family_code, size=13),
             # 以下默认均为 bodyMedium(14), 不覆盖则不受 text 字体控制
             blockquote_text_style=ft.TextStyle(font_family=font_family, size=14),
             checkbox_text_style=ft.TextStyle(font_family=font_family, size=14),
@@ -366,7 +366,7 @@ class MessageUtilsCommon:
             a_text_style=ft.TextStyle(font_family=font_family, size=13),
             p_text_style=ft.TextStyle(font_family=font_family, size=13, color=ft.Colors.GREY_600),
             # 行内代码默认是 11.9px + 内置 monospace, 由 code_text_style 来控制
-            code_text_style=ft.TextStyle(font_family=font_family_code, size=12),
+            code_text_style=ft.TextStyle(font_family=font_family_code, size=13),
             # 以下默认均为 bodyMedium(14), 不覆盖会比正文大 1px 且不受 text 字体控制
             blockquote_text_style=ft.TextStyle(font_family=font_family, size=13),
             checkbox_text_style=ft.TextStyle(font_family=font_family, size=13),
@@ -403,7 +403,7 @@ class MessageUtilsCommon:
             a_text_style=ft.TextStyle(font_family=font_family, size=13),
             p_text_style=ft.TextStyle(font_family=font_family, size=13, color=ft.Colors.GREY_600),
             # 行内代码默认是 11.9px + 内置 monospace, 由 code_text_style 来控制
-            code_text_style=ft.TextStyle(font_family=font_family_code, size=12),
+            code_text_style=ft.TextStyle(font_family=font_family_code, size=13),
             # 以下默认均为 bodyMedium(14), 不覆盖会比正文大 1px 且不受 text 字体控制
             blockquote_text_style=ft.TextStyle(font_family=font_family, size=13),
             checkbox_text_style=ft.TextStyle(font_family=font_family, size=13),
@@ -486,7 +486,16 @@ class MessageUtilsCommon:
                         session.data["title"] = summary_title
                         chat_header = EndPoints.chat["chat_header"].current
                         if chat_session_id == EndPoints.runtime["session_id_chat_current"] and chat_header is not None:
-                            chat_header.content.controls[0].content.value = summary_title
+                            title_textfield = chat_header.content.controls[0].content
+                            title_textfield.value = summary_title
+                            # 光标钉在开头: 程序化改 value 后 Flutter 会把光标放到末尾,
+                            # 单行 TextField 会横向滚动到光标处, 左侧文字被推出可视区
+                            # -> 不 import ChatHeader: common 层不得反向依赖 components (import 环)
+                            title_textfield.selection = ft.TextSelection(base_offset=0, extent_offset=0)
+                            # 同步测量块, 让标题框按新标题重新定宽
+                            measure_text = (title_textfield.data or {}).get("measure_text")
+                            if measure_text is not None:
+                                measure_text.value = summary_title
                         break
                 EndPoints.root["page"].update()
                 # 保持数据 (sessions 数据类型为 list)

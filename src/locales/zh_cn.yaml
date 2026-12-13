@@ -24,6 +24,7 @@ web_search: "网页搜索"
 web_search_proxy: "搜索代理"
 web_search_engine: "搜索引擎"
 web_search_api_url: "搜索引擎 API 地址"
+web_search_api_key: "搜索引擎 API 认证"
 web_search_max_length: "搜索结果最大长度 (字符数, 针对网页抓取)"
 web_search_max_number: "搜索结果最大个数"
 

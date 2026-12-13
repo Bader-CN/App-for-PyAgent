@@ -22,7 +22,7 @@ flet run src/main.py         # 演示
 
 - 入口 `src/main.py` → `ft.run(main)`；所有模块用**裸模块绝对导入** `from xxx import ...`（`endpoints` / `views.x` / `utils.x` 等）。原因：`flet build` 打包时 `src/` 就是应用根，bundle 里 `main.py` 与 `views/ components/ cores/ utils/ locales/` 同级，**不存在 `src` 包**。
 - `pyproject.toml` 是依赖与 Flet 配置的唯一来源：`[tool.flet.app] path = "src"` 指定应用目录（bundle 根 = `src/` 内容），dev 状态目录 `.flet/` 也生成在 `src/` 下。
-- 测试：`.venv\Scripts\python.exe -m pytest tests/ -v`（仓库自带 `.venv`）或 `python -m pytest tests/ -v`；`[tool.pytest.ini_options].pythonpath = ["src"]`（裸导入要求 `src/` 在 `sys.path`），`asyncio_mode = "auto"`。当前 42 项全部通过。
+- 测试：`.venv\Scripts\python.exe -m pytest tests/ -v`（仓库自带 `.venv`）或 `python -m pytest tests/ -v`；`[tool.pytest.ini_options].pythonpath = ["src"]`（裸导入要求 `src/` 在 `sys.path`），`asyncio_mode = "auto"`。当前 65 项全部通过。
 - **`tests/` 被 `.gitignore` 忽略**（与 `storage/` 一样），不受版本控制。
 - **LangChain OpenAI 的 `reasoning_content` 支持已内置于仓库**（`src/cores/lc_hotfix_openai.py`），无需再改 site-packages；README 里的手工 patch 是等价说明（README 的运行路径仍写作 `main.py`，已过时）。
 
@@ -306,7 +306,7 @@ diff 层按**对象身份**（`src is not dst`）判定单子字段变更，所�
 
 - **`lc_agents.py` — `LCAgents`**（经 `EndPoints.runtime["lc_agents"]` 常驻）
   - 模型名格式为 `<provider>/<model_name>`（`ProfileUtils.default_model` 返回）；`agent_chat_update` 从 `ConfigUtils` 取 api_type / key / url 后装配。
-  - 工具按 `web_search` 开关装配：始终有 `get_currently_datetime_and_weekday`；开启时再加 `http_request_get_with_keyword` / `http_request_get_with_url`。
+  - 工具按 `web_search` 开关装配：始终有 `get_currently_datetime_and_weekday`；开启时再加 `http_request_get_with_keyword` / `http_request_get_with_url`。**`LC_Tools` 只暴露这三个 `@tool`**，任何引擎的取数细节都写在方法内部或 `HTML_Utils`，不往本类加辅助方法。
   - `OpenAI` 协议走 `HotfixChatOpenAI`（见下）；其余（如 `Ollama`）走 `init_chat_model`。
   - `create_agent(model=..., checkpointer=..., tools=...)` 构建 chat 智能体；`agent_main` / `agent_translation` / `state_graph_agent_update` 仍是占位（deep agent 待接入）。
   - `AsyncSqliteSaver` checkpointer 在 `__init__` 创建（惰性连接）。
@@ -323,11 +323,29 @@ diff 层按**对象身份**（`src is not dst`）判定单子字段变更，所�
 - **`lc_tools.py` — `LC_Tools`**：LangChain `@tool` 工具（当前：时间日期、关键词搜索、URL 抓取转纯文本）。
   - 工具内**异常不外抛**（返回字符串让模型看到失败原因），HTTP 请求必须带 `timeout`（当前 20s）。
   - `http_request_get_with_keyword` 的流水线固定四段，顺序不可换：**查表拼 URL**（`HTML_Utils.WEB_SEARCH_ENTRY[engine]`，`{keyword}` 由 `quote` 填）→ **`requests.get`**（UA / `timeout` / 代理，配置读 `app_util_profile`）→ **反爬拦截**（按引擎分派）→ **`http_content_format_keyword_<engine>`** 解析成 Markdown 编号列表。工具只负责"取"，URL 处理与 DOM 抽取全在 `HTML_Utils`。
+  - **DeepSeek 是唯一的非 GET 引擎**：它是 POST + Bearer 鉴权的 JSON API，与上面四段没有一步相同（关键词在请求体而非 URL、要带认证头、响应固定 JSON），∴ 在 `http_request_get_with_keyword` 内部**独立成一段并直接 return**，不另起方法。分派点必须在 `proxies` 之后（代理两条分支共用）、UA 之前（API 不需要浏览器 UA）。
   - **SearXNG（JSON API）**：入口地址来自设置页的 `web_search_api_url()`（`WEB_SEARCH_ENTRY["searxng"] = "{base_url}/search?q={keyword}&format=json"`，`{base_url}` 是唯一由配置提供的占位，其余模板没有它、`format` 的多余 kwarg 会被忽略）。工具内归一化顺序：`strip().rstrip("/")` → `"Disable"` 视为未配置 → 末尾 `/search` 剥掉（填基础地址或完整端点都能用，避免 `/search/search`）；归一化后为空则 `logger.warning` + 返回 `请求失败: 未配置 SearXNG API 地址 ...`，**不发请求**。响应体按 `res.content.decode("utf-8")` 取（JSON 固定 UTF-8，`res.text` 的 charset 探测会误判中文），解析器只渲染 `results` 的 `title`/`url`/`content`，条数上限来自设置页（见下「结果条数上限」），`unresponsive_engines` 只写日志。实例未在 `settings.yml` 的 `search.formats` 加 `json` 时返回 403 → 工具直接给出可操作提示（否则报错原文只有 `403 Client Error`）。
   - **SearXNG 不做反爬 / 跳转还原**：它自己返回 JSON，上游引擎被限流体现为 `unresponsive_engines` 字段（只写日志，不影响返回文本）；`results` 里的 `url` 已是绝对地址。
+  - **DeepSeek（JSON API）**：`WEB_SEARCH_ENTRY["deepseek"]` 是**固定地址且没有占位**（关键词走请求体，`format()` 对无占位模板是空转，URL 不会被拼进 query）。请求体 `{query, count, need_content: false}`：`need_content=False` 是刻意的——接口会连带返回整页正文（单条动辄数万字符），对"先挑链接、再用 `http_request_get_with_url` 抓详情"的工具分工是纯浪费。摘要取 `summary`（600–800 字符，官方说明面向模型阅读），为空回退 `snippet`。`count` **直接取 `web_search_max_number()`，工具层不夹取也不兜底**（与三个 HTML 引擎的 `max_results` 同一口径：取值完全来自配置；设置页滑块 `min=1 / max=20` 天然落在接口允许的 1–50 内，越界由 400 的错误码文案提示用户去设置页改，而不是应用侧悄悄改掉配置）。Key 来自设置页的 `web_search_api_key(provider_type="DeepSeek")`，空值 / `"Disable"` 时**提前返回说明、不发请求**（否则只会拿到一句 `authentication_failed`）。响应按 `res.content.decode("utf-8")` 取（同 SearXNG，`res.text` 的 charset 探测会误判中文）。
+  - **DeepSeek 错误码文案**：`ERROR_HINTS_DEEPSEEK` 把 400/401/402/408/413/429/500/504 映射成可操作说明（官方文档明确区分「等后重试 / 先充值 / 别重试」三种处置）；无 `response` 的网络异常（超时、DNS）没有状态码可映射，退回 `请求失败: {异常类型}: {文本}`。
+  - **DeepSeek 不做反爬 / 跳转还原**：JSON API 没有挑战页与跳转链，∴ 没有 `antibot_check_deepseek` 与 `unwrap_redirect_deepseek`。条数由请求体 `count` 决定，∴ `http_content_format_keyword_deepseek(content, base_url)` **没有第三个形参**（`max_results`），这是它与其余三个解析器唯一的签名差异。
+    - **DeepSeek 解析器的展示格式（与其它引擎不同构）**：每条是一个多行块，且**按 `rerank_score` 降序重排**（`list.sort` 稳定，同分保持接口顺序；分数缺失/非数字用 `-inf` 兜底排到最后）。格式（外层四反引号仅为文档嵌套，实际是三反引号 `text`）：
+      ````text
+    1. `Score: 2.46` [title](url)
+       - authority: 3
+       - date: 2026-06-01 08:00
+       - snippet（短摘要，折成一行）
+       ```text
+       summary（长摘要，保留原始换行）
+       ```
+      ````
+    - **续行统一缩进 3 空格**：CommonMark 里列表项续行（含围栏代码块）必须对齐内容起始列，少缩进会被解析成列表外的普通段落。
+    - **围栏长度自适应**：`fenced_text_block` 取「正文最长反引号串 + 1」且至少 3，summary 自带 ``` 时不会提前闭合。
+    - 字段口径：`rerank_score` 保留 2 位小数（缺失 `未知`）；`authority` 走 `format_authority_deepseek`（`-1`/非整数→`未知`）；`date` 走 `format_date_deepseek`（UTC RFC 3339 → 本地时区 `%Y-%m-%d %H:%M`，裸时间按 UTC 解释，缺失/非串/解析失败→`未知`）；`snippet` 空→`-`；`summary` 空→代码块内 `-`。`site_name`/`site_icon`/`content` 不渲染。
+    - **丢条目**：缺 `title` 或 `url` 的条目直接丢（编号列表的意义是可点开），全丢光走 `handle_keyword_no_result`。这与「不丢条」的旧口径相反——现按字段裁剪 + 排序，不再强调条数守恒。
   - **DuckDuckGo 反爬页**（HTTP 202 + `challenge-form` / `anomaly.js` / `anomaly-modal` 标记）在解析前由 `HTML_Utils.antibot_check_ddg` 拦下：返回 `请求失败: DuckDuckGo 返回反爬验证页 ...`（仍是普通字符串，不抛异常），并 `logger.warning` 记录状态码 / 最终 URL / 原始内容前 4000 字符。
   - **零结果**（SERP 结构一个条目都没命中）统一走 `HTML_Utils.handle_keyword_no_result`：`logger.warning` 记原始内容（`RAW_LOG_MAX_CHARS = 4000`），返回 `未获取到搜索结果: 页面结构未匹配 ...`，不再静默回退通用抽取（骨架文本对模型是纯噪声）。
-  - **结果条数上限（全引擎统一）**：`http_request_get_with_keyword` 读一次 `ProfileUtils.web_search_max_number()`（设置页滑块 1–20，默认 10），作为第三个位置参数传给解析器；三个 `http_content_format_keyword_<engine>` 都在**产出 `lines` 后**用 `if len(lines) >= max_results: break` 截断（用已产出条数而非扫描下标，跳过无效条目时不会少给结果）。解析器形参 `max_results` 无默认值、工具层也不做兜底：真实取值始终来自配置，滑块 `min=1` 保证不会传 0/负数。Bing / DDG 的 HTML SERP 没有可靠的每请求条数参数（`count` 常被忽略），∴ 一律在解析层截断。
+  - **结果条数上限（三个 HTML 引擎统一）**：`http_request_get_with_keyword` 读一次 `ProfileUtils.web_search_max_number()`（设置页滑块 1–20，默认 10），作为第三个位置参数传给解析器；三个 `http_content_format_keyword_<engine>` 都在**产出 `lines` 后**用 `if len(lines) >= max_results: break` 截断（用已产出条数而非扫描下标，跳过无效条目时不会少给结果）。解析器形参 `max_results` 无默认值、工具层也不做兜底：真实取值始终来自配置，滑块 `min=1` 保证不会传 0/负数。Bing / DDG 的 HTML SERP 没有可靠的每请求条数参数（`count` 常被忽略），∴ 一律在解析层截断。DeepSeek 不在此列——它在 `http_request_get_with_keyword` 内的独立分支里把同一个配置值当请求体的 `count` 用（服务端截断），解析层不再二次截断。
   - `http_request_get_with_url` 只走 `http_content_format_url` 通用正文抽取；HTML → 纯文本用 `BeautifulSoup`（不用正则），保留绝对化链接，返回上限取 `web_search_max_length()`（默认 128000 字符）。
 
 ### 搜索引擎的分层归类（新增引擎照此命名）
@@ -336,17 +354,19 @@ diff 层按**对象身份**（`src is not dst`）判定单子字段变更，所�
 
 | 层 | 成员（以 `duckduckgo` 为例） | 职责 | 何时必需 |
 |---|---|---|---|
-| 入口 | `WEB_SEARCH_ENTRY["duckduckgo"]` | SERP URL 模板，`{keyword}` 占位（`searxng` 另有 `{base_url}`，由配置提供） | 必需 |
+| 入口 | `WEB_SEARCH_ENTRY["duckduckgo"]` | SERP URL 模板，`{keyword}` 占位（`searxng` 另有 `{base_url}`，由配置提供；`deepseek` 无占位，关键词走请求体） | 必需 |
 | 链接还原 | `unwrap_redirect_ddg(url)` | 解 SERP 跳转链（Bing base64 / DDG `uddg`），解不出原样返回 | 仅 SERP 包跳转时 |
 | 反爬 | `ANTIBOT_MARKERS_DDG` + `antibot_check_ddg(content, status_code)` | 挑战页特征常量 + 判定；**状态码与 body 双判**（中转代理可能改写状态码） | 仅该引擎会反爬时 |
 | 解析 | `http_content_format_keyword_ddg(content, base_url, max_results)` | SERP → Markdown 编号列表（`searxng` 吃 JSON，不是 HTML）；`max_results` 截断条数 | 必需 |
+| 取数 | `http_request_get_with_keyword` 内的 `if engine == "<engine>":` 分支 | **仅当引擎不是 GET SERP 时**才需要（`deepseek` 是唯一一个）：就地发请求、就地处理错误码，再交给解析层。`LC_Tools` 不为此新增方法 | 仅非 GET 引擎 |
+| 错误码 | `ERROR_HINTS_<ENGINE>` | 状态码 → 可操作说明的字典，在取数层的 `except` 里查表 | 仅该引擎有明确错误码语义时 |
 
 - **反爬必须先于解析**：挑战页里没有结果条目，一旦让解析层兜底就只剩页面骨架——DDG 的说明文字全在 `<form id="challenge-form">` 内，会被 `SKIP_TAGS` 连表单一起丢掉（现场症状：工具输出只有两行 `DuckDuckGo`）。
 - **零结果兜底只有一份**：各引擎解析出 0 条时一律调 `handle_keyword_no_result(engine, ...)`，不要再写"回退通用抽取"。
 - **分层判据**：引擎私有的才带 `<engine>` 后缀；跨引擎共用（`RAW_LOG_MAX_CHARS` / `WEB_SEARCH_ENGINE_DEFAULT` / `handle_keyword_no_result`）保持无后缀，避免退化成"每个引擎一套"。常量用大写缩写引擎名（`ANTIBOT_MARKERS_DDG`），函数用 `WEB_SEARCH_ENTRY` 的键（`antibot_check_ddg`）——同一引擎两种写法并存不是笔误。
-- **新增引擎清单**（漏一项就少一层防护）：`WEB_SEARCH_ENTRY` 键 → `http_content_format_keyword_<engine>(content, base_url, max_results)`（必须实现 `max_results` 截断）→ `antibot_check_<engine>` + `ANTIBOT_MARKERS_<ENGINE>` + 工具层反爬分支（命中即 `return "请求失败: ... 反爬验证页"`）→ 必要时 `unwrap_redirect_<engine>` → `EndPoints.runtime["web_search_engine"]` 下拉选项。SearXNG 只实现了「入口 + 解析」两层，并额外要求：入口需要配置提供的 `{base_url}`、未配置时提前返回说明、`EndPoints.runtime["web_search_support_api_url"]` 含该引擎（设置页才允许编辑地址）。
-- **非 JSON vs 零结果的文案分界**：SearXNG 的响应体解析不出 JSON 属"取错了东西"，返回 `请求失败: SearXNG 返回内容不是合法 JSON ...`；JSON 合法但 `results` 为空/全被过滤才走 `handle_keyword_no_result`（`未获取到搜索结果`）。
-- 测试：`tests/test_lc_tools_web_search.py`（离线，覆盖反爬判定 / 正常结果解析 / 零结果日志截断 / SearXNG JSON 解析与 URL 组装 / 三引擎结果条数截断与配置透传）。
+- **新增引擎清单**（漏一项就少一层防护）：`WEB_SEARCH_ENTRY` 键 → `http_content_format_keyword_<engine>(content, base_url, max_results)`（必须实现 `max_results` 截断；**例外**：条数由请求参数决定的引擎如 `deepseek` 不接该形参）→ `antibot_check_<engine>` + `ANTIBOT_MARKERS_<ENGINE>` + 工具层反爬分支（命中即 `return "请求失败: ... 反爬验证页"`）→ 必要时 `unwrap_redirect_<engine>` → `EndPoints.runtime["web_search_engine"]` 下拉选项。SearXNG 只实现了「入口 + 解析」两层，并额外要求：入口需要配置提供的 `{base_url}`、未配置时提前返回说明、`EndPoints.runtime["web_search_support_api_url"]` 含该引擎（设置页才允许编辑地址）。DeepSeek 走「取数 + 入口 + 解析 + 错误码」四层，同样没有反爬/跳转层，额外要求：`EndPoints.runtime["web_search_support_api_key"]` 含该引擎（设置页才允许编辑 Key）、Key 未配置时提前返回说明、在 `http_request_get_with_keyword` 里加一条分派。
+- **非 JSON vs 零结果的文案分界**：SearXNG / DeepSeek 的响应体解析不出 JSON 属"取错了东西"，返回 `请求失败: <引擎> 返回内容不是合法 JSON ...`；JSON 合法但 `results` 为空（SearXNG 还要算上"全被过滤"）才走 `handle_keyword_no_result`（`未获取到搜索结果`）。
+- 测试：`tests/test_lc_tools_web_search.py`（离线，覆盖反爬判定 / 正常结果解析 / 零结果日志截断 / SearXNG JSON 解析与 URL 组装 / 三引擎结果条数截断与配置透传 / DeepSeek 请求体与鉴权头、count 原样透传配置、不过滤语义、非法 JSON、空 Key、错误码文案）。
 
 ## 工具层（`src/utils/`）
 
@@ -406,7 +426,8 @@ reasoning_level: {chat: Auto, agent: Auto}   # Off / Low / Medium / High / Auto
 | `web_search_proxy` | `ProfileUtils.web_search_proxy()` | 开关；开启但 `proxy_address` 为空时直连（只记 warning） |
 | `proxy_address` / `proxy_ignore` | 同名字段 | 代理地址与忽略规则，两个抓取工具共用 |
 | `web_search_max_length` | `web_search_max_length()` | 仅 `http_content_format_url` 截断用（默认 128000） |
-| `web_search_max_number` | `web_search_max_number()` | keyword 检索的结果条数上限，三个引擎统一在解析层截断（默认 10，设置页滑块 1–20） |
+| `web_search_max_number` | `web_search_max_number()` | keyword 检索的结果条数上限，三个 HTML 引擎统一在解析层截断，DeepSeek 作为请求体 `count`（默认 10，设置页滑块 1–20） |
+| `web_search_api_key_<provider>` | `web_search_api_key(provider_type)` | 按供应商分键的 API 认证，仅引擎在 `web_search_support_api_key` 中时返回真实值，否则返回 `"Disable"` |
 
 ## 配置管理策略
 
@@ -424,6 +445,74 @@ reasoning_level: {chat: Auto, agent: Auto}   # Off / Low / Medium / High / Auto
 ```python
 ft.IconButton(ft.Icons.EDIT, icon_size=18, width=24, height=24, padding=0)
 ```
+
+### `ft.TextField` 不会按内容定宽：用 0×0 测量块
+
+`TextField` 不设 `width` 时，Dart 侧硬编码 `BoxConstraints.tightFor(width: 300)`（`flet-1.0.5/lib/src/controls/textfield.dart:384`），与文字内容无关。想「按标题文字自适应宽度」只能自己量：
+
+```python
+# 1. 测量块: 与 TextField 同字体同字号, 0x0 + 裁剪 => 不占位不可见, 但仍参与布局
+measure_text = ft.Text(value=title, size=13, weight=ft.FontWeight.BOLD,
+                       no_wrap=True, size_change_interval=0,
+                       on_size_change=cls.callback_title_width_measure,
+                       data={"title_block": title_textfield})
+measure_block = ft.Container(width=0, height=0,
+                             clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                             content=ft.Row(controls=[measure_text]))
+# 2. 回调里把实测宽度写回 TextField.width
+textfield.width = min(max(int(e.width) + PADDING, MIN), MAX)
+```
+
+- **`Row` 给子控件无界主轴宽度** ⇒ `no_wrap=True` 的 `Text` 报出的 `e.width` 就是单行自然宽度（实测 `新话题`=39.8 / `按钮`=26.5 / `Hello world`=73.8，size 13 bold）
+- 外层 `Container(width=0, height=0, clip_behavior=HARD_EDGE)` 只裁显示，**不影响测量**（实测 `w=39.8 h=0.0`）
+- **纯 Python 估算不可行**：ASCII 字宽差异极大（`W`≈13.3px / `i`≈3.95px），估宽会偏窄把字裁掉。估算只用于首帧（避免先渲染 300px 再跳变），真实值由 `on_size_change` 覆盖
+- 测量块是 `Row` 的兄弟节点，**必须 `spacing=0`**，否则默认 10px 间距凭空多出一段空隙
+- 程序化改 `TextField.value` **不触发 `on_change`** ⇒ 自动总结 / 外部改写后要显式同步测量块的 `value`（`ChatHeader.title_width_sync`）
+- **`TITLE_WIDTH_PADDING` 是「框比字宽多少」的唯一旋钮，且必须等于 `2 × 单侧内边距 + 光标余量`**：单侧内边距 = `content_padding.horizontal` + `inputGap`（Flutter 在 `filled=True` 且非 outline 边框时补 `_kInputExtraPadding = 4`，见 `flutter/lib/src/material/input_decorator.dart:2644`）。现取 `content_padding.horizontal=4` ⇒ 单侧 8 ⇒ `TITLE_WIDTH_PADDING = 18`（= 2 × 8 + 2），左 8px / 右 10px。
+  - ⛔ 文字是左对齐（`text_align` 默认 `START`），常量若大于 `2 × 单侧内边距`，多出来的部分**全部堆在右侧**（历史症状：`content_padding=8` + `PADDING=32` ⇒ 左 12 / 右 20）。改任一项都要同步另一项。
+  - 末尾的 `+2` 是**光标余量**：光标宽 2px，若余量为 0（`PADDING = 2 × 单侧`）光标正好顶到输入区右边界，单行 TextField 会横向滚动把左侧文字推出可视区（症状：点进去文字被裁）。∴ 严格对称（`PADDING = 16`）与「光标不裁字」不可兼得，现取 18 让右侧多 2px。
+  - 次要误差：TextField 的 `text_style` 会 merge Material 3 `bodyLarge` 的 `letterSpacing: 0.5`，而测量块 `ft.Text` 默认 0 ⇒ 真实文字略宽于测量值。现已在 `text_style` 显式补 `letter_spacing=0` 消除该误差。
+  - 外层 `Container` 的 `margin` 现为 `left=0, right=0`（曾为 `left=1`，会让框整体右偏 1px）。
+- **`TITLE_WIDTH_MAX` 是真正的截断点**：超长标题（如 `有参数可调，设置 \`maximum_spend_logs_retention_period: "60d"\`。` 自然宽 290px）会撞上限被截断。现取 **600**，覆盖绝大多数标题
+- 生效实现：`ChatHeader.build_blk_title_textfield` / `callback_title_width_measure`
+
+### ⛔ 程序化改 `TextField.value` 会把光标放末尾 → 单行 TextField 横向滚动 → 左侧文字被裁
+
+**症状**：宽度明明够，文字却从左边被裁掉（`新话题-123` 显示成 `话题-123`、`LangChain工具调用变更集中` 显示成 `gChain工具调用变更集中`）。看起来像「宽度算小了」，实际是**文字被推出可视区**。
+
+**机制**（`flet-1.0.5/lib/src/controls/textfield.dart:196-211`）：
+
+```dart
+if (_value != value) {
+  _value = value;
+  _controller.value = TextEditingValue(
+    text: value,
+    selection: TextSelection.collapsed(offset: value.length),  // 光标放末尾
+  );
+  _selection = _controller.selection;
+}
+var selection = widget.control.getTextSelection("selection", minOffset: 0, maxOffset: _controller.text.length);
+if (selection != null && selection != _controller.selection) {
+  _controller.selection = selection;   // Python 侧有值才覆盖
+}
+```
+
+单行 TextField 在光标位于末尾且内容超出可视宽度时会**自动横向滚动到光标处**，左侧文字因此被推出可视区。
+
+**修法**：显式传 `selection=ft.TextSelection(base_offset=0, extent_offset=0)`，把光标钉在开头。
+
+**但常驻 `(0,0)` 会引入新 bug**：宽度自适应每敲一个字都会重建 TextField（`callback_title_width_measure`），常驻 selection 会让光标每次都跳回开头。所以必须**分阶段**：
+
+| 时机 | 动作 |
+|---|---|
+| 构造期 | `selection=cls._title_selection()`（钉开头） |
+| `on_focus` | `e.control.selection = None`（交还光标控制权） |
+| `on_blur` | `e.control.selection = cls._title_selection()`（钉回开头，否则长标题失焦后仍显示尾部） |
+| 程序化改 `value` 后 | 同样设 `(0,0)`（`common.py::msg_title_summary_chat` 自动总结路径） |
+
+- `_handleControllerChange`（`textfield.dart:170-187`）在 selection 变化时 `updateProperties({"selection": ...})` 回写 Python 侧 ⇒ **每次程序化改 value 后都要重新设**，否则第二次改值又滚到末尾
+- 判据：`selection` 归零解决的是「文字被推出可视区」，与宽度余量是两件事。`TITLE_WIDTH_PADDING` 只决定「框比字宽多少」，且必须等于 `2 × 单侧内边距 + 光标余量`（见上一节），否则余量全堆在右侧
+- 生效实现：`ChatHeader._title_selection` / `callback_title_focus` / `callback_title_edit`；实测：`+12` 宽度下不设 selection 时 `新话题-123` 显示成 `话题-123`，设 `(0,0)` 后完整显示
 
 ### `PopupMenuButton` 菜单宽度：默认受 280px 上限约束
 
@@ -488,7 +577,7 @@ ft.PopupMenuButton(
 - ⛔ 只把外层交叉轴改成 END、气泡仍带 `alignment` → 仍是整行（alignment 一票否决交叉轴，实测）
 - ⛔ `ft.Column(intrinsic_width=True)` 再包一层在这里**完全等价于不包**（逐项数值一致），别当保险用
 - 判据口径：`on_size_change` + `size_change_interval=0`，把标签塞 `control.data` 后 `print(e.width)` → 终端读客观像素宽度（截图肉眼判断不可靠）；⚠️ 首轮渲染在字体加载前，数值偏小，取字体就绪后的第二轮
-- 实测数据与对照见 `tests/probe_user_bubble_width.py`；生效实现见 `MessageBlockCommon.build_blk_user_msg`
+- 生效实现见 `MessageBlockCommon.build_blk_user_msg`（探针脚本已清理，结论保留在本节）
 
 ### `ExpansionTile` 的边框与高度
 
@@ -664,7 +753,7 @@ LangChain OpenAI 不支持 Non-standard response fields（`reasoning_content` / 
 | `src/utils/` | 工具层（config / cache / data / i18n / logging） |
 | `src/locales/*.yaml` | 扁平 key-value 翻译文件（en, zh_cn） |
 | `src/assets/` | 各平台应用图标 `icon.png`，由 `[tool.flet]` 打包使用 |
-| `tests/` | `test_lc_hotfix_openai.py`（15 项）+ `test_lc_tools_web_search.py`（27 项），纯离线；**被 .gitignore 忽略** |
+| `tests/` | `test_lc_hotfix_openai.py`（15 项）+ `test_lc_tools_web_search.py`（50 项），纯离线；**被 .gitignore 忽略** |
 | `storage/conf/` | **回退位置**：`FLET_APP_STORAGE_DATA` 缺失时 config.yaml / profile.yaml 落这里；正常 dev（`flet run`）数据在 `src/.flet/storage/data/`，运行时自动生成 |
 | `storage/data/` | **回退位置**：`sort_chat.yaml` / `sort_agent.yaml`（预留给 agent）/ `tmp_msgs_state.yaml` / `checkpointer.db` |
 | `storage/temp/` | **回退位置**：`clipboard/` 剪切板截图临时文件（正常 dev 走 `src/.flet/storage/temp/`） |

@@ -21,10 +21,11 @@ class ChatList:
         """
         新建会话按钮
         """
+        # 不要给按钮加 expand: 它与会话列表同属一个 Column, 两个 flex 子控件会按比例
+        # 瓜分剩余高度 (RenderFlex 按 flex 切分且不回收), 列表只能拿到一半 -> 铺不满
+        # 横向铺满由父 Column 的 horizontal_alignment=STRETCH 负责, 与 expand 无关
         session_add_btn = ft.Button(
             content=EndPoints.runtime["app_util_lang"].translate(key="add_session"),
-            expand=True,
-            expand_loose=True,
             style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=10)),
             on_click=cls.callback_session_add,
         )
@@ -72,6 +73,10 @@ class ChatList:
             ],
             ref=EndPoints.chat["chat_list"],
             on_reorder=cls.callback_sessions_reorder,
+            scroll=ft.ScrollMode.AUTO,
+            # 撑满 Column 剩余高度: 视口有界 -> Dart 侧 shrinkWrap=false -> 内容超出时可滚动
+            # 不加则拿到主轴无界约束, 列表高度 = 内容高度, 滚轮无效
+            expand=True,
         )
         return all_sessions
 

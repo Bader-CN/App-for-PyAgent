@@ -64,6 +64,7 @@ class SettingsView:
         self.blk_web_search = SettingsGeneral.build_blk_web_search()
         self.blk_web_search_engine = SettingsGeneral.build_blk_web_search_engine()
         self.blk_web_search_api_url = SettingsGeneral.build_blk_web_search_api_url()
+        self.blk_web_search_api_key = SettingsGeneral.build_blk_web_search_api_key()
         self.blk_web_search_proxy = SettingsGeneral.build_blk_web_search_proxy()
         self.blk_web_search_max_length = SettingsGeneral.build_blk_web_search_max_length()
         self.blk_web_search_max_number = SettingsGeneral.build_blk_web_search_max_number()
@@ -187,6 +188,8 @@ class SettingsView:
                                 self.blk_web_search_engine,
                                 ft.Divider(height=1),
                                 self.blk_web_search_api_url,
+                                ft.Divider(height=1),
+                                self.blk_web_search_api_key,
                                 ft.Divider(height=1),
                                 self.blk_web_search_max_length,
                                 ft.Divider(height=1),

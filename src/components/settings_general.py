@@ -395,6 +395,38 @@ class SettingsGeneral:
         return blk_web_search_api_url
 
     @classmethod
+    def build_blk_web_search_api_key(cls):
+        """
+        搜索引擎 API Key
+        """
+        search_engine = EndPoints.runtime["app_util_profile"].web_search_engine()
+        blk_web_search_api_key = ft.Container(
+            ft.Row(
+                controls=[
+                    ft.Text(
+                        EndPoints.runtime["app_util_lang"].translate("web_search_api_key"),
+                        data={"i18n_key": "web_search_api_key"},
+                    ),
+                    ft.Container(expand=True, expand_loose=True),
+                    ft.TextField(
+                        value=EndPoints.runtime["app_util_profile"].web_search_api_key(provider_type=search_engine),
+                        text_size=13,
+	                    text_style=ft.TextStyle(size=13),
+                        hint_style=ft.TextStyle(size=13, color=ft.Colors.GREY_500),
+                        dense=True,
+	                    content_padding=ft.Padding(left=0, top=5, right=0, bottom=5),
+                        on_blur=cls.callback_web_search_api_key,
+                        ref=EndPoints.settings["web_search_api_key"],
+                        read_only=False if search_engine in EndPoints.runtime["web_search_support_api_key"] else True,
+                        password=True,
+                    ),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+        return blk_web_search_api_key
+
+    @classmethod
     def build_blk_web_search_max_length(cls):
         """
         构建 Web 搜索单次搜索所返回的最大字符长度组件
@@ -652,6 +684,16 @@ class SettingsGeneral:
             EndPoints.settings["web_search_api_url"].current.read_only = True
             EndPoints.settings["web_search_api_url"].current.value = EndPoints.runtime["app_util_profile"].web_search_api_url()
 
+        # 调整 web_search_api_key 的显示值
+        if search_engine in EndPoints.runtime["web_search_support_api_key"]:
+            EndPoints.settings["web_search_api_key"].current.read_only = False
+            EndPoints.settings["web_search_api_key"].current.value = EndPoints.runtime["app_util_profile"].web_search_api_key(provider_type=search_engine)
+            logger.debug(search_engine)
+            logger.debug(EndPoints.runtime["app_util_profile"].web_search_api_key(provider_type=search_engine))
+        else:
+            EndPoints.settings["web_search_api_key"].current.read_only = True
+            EndPoints.settings["web_search_api_key"].current.value = EndPoints.runtime["app_util_profile"].web_search_api_key(provider_type=search_engine)
+
     @classmethod
     def callback_web_search_proxy(cls, e: ft.ControlEvent):
         """
@@ -675,6 +717,17 @@ class SettingsGeneral:
         if web_search_api_url != "Disable" and web_search_api_url != EndPoints.runtime["app_util_profile"].web_search_api_url():
             # 更改配置文件
             EndPoints.runtime["app_util_profile"].web_search_api_url_set(web_search_api_url=web_search_api_url)
+
+    @classmethod
+    def callback_web_search_api_key(cls, e: ft.ControlEvent):
+        """
+        回调函数 - 用于设置搜索引擎 API 认证
+        """
+        web_search_api_key = e.control.value
+        search_engine = EndPoints.runtime["app_util_profile"].web_search_engine()
+        if web_search_api_key != "Disable" and web_search_api_key != EndPoints.runtime["app_util_profile"].web_search_api_key(provider_type=search_engine):
+            # 更改配置文件
+            EndPoints.runtime["app_util_profile"].web_search_api_key_set(provider_type=search_engine, api_key=web_search_api_key)
 
     @classmethod
     def callback_web_search_max_length(cls, e:ft.ControlEvent):
