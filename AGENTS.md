@@ -273,6 +273,7 @@ diff 层按**对象身份**（`src is not dst`）判定单子字段变更，所�
   - 分割线：`GestureDetector` 7px 热区，`lv1_width` 限制在 200–300，`on_pan_end` 写入 `profile.yaml`。
   - `chat_body` 的 `ft.Column` 用 `scroll=AUTO` + `horizontal_alignment=STRETCH`；横向铺满由 STRETCH 负责（`expand` 在滚动列里无效）。
   - 输入面板在 `render_lv2` **每次重建**（`InputCommon.build_blk_input_panel(tools=ChatInput.build_blk_input_tools())`），并对 **`lv2_view.content` / `chat_body.content`** 一律**先清后赋**（两处都不能省，理由见上方自检清单第 1/3/5 条）。
+  - **标题控件跨组件定位走 `chat_header.data`**：`ChatHeader.build_blk_header` 挂载 header 后把 `{"title_textfield": ..., "measure_text": ...}` 写进 header 容器的 `data`（`data` 是 `skip_field`，不参与序列化）。`common.py` 的自动总结与 `chat_list.py` 的删除清空都从这里取引用，**禁止 `chat_header.content.controls[i]` 索引**——header Row 里测量块占 `controls[0]`、标题块是 `controls[1]`，索引一旦错位赋值会静默落在错误控件上（不报错、界面不变），曾导致首次回答后右侧顶部标题不刷新。
 
 ## 组件设计约定
 

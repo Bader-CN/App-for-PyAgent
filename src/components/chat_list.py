@@ -135,7 +135,12 @@ class ChatList:
         # 避免冷启动 (aiosqlite 连接尚未建立) 时直接删除抛 ValueError: no active connection
         e.page.run_task(EndPoints.runtime["lc_agents"].session_delete, e.control.data.get("session_id"))
         # 界面删除 & 刷新
-        EndPoints.chat["chat_header"].current.content.controls[0].content.value = None
+        # 从 header 容器的 data 取标题控件引用 (由 ChatHeader.build_blk_header 挂载)
+        # -> 不要用 controls[i] 索引: 子控件顺序会变, 取错控件时赋值会静默失效
+        header_data = EndPoints.chat["chat_header"].current.data or {}
+        title_textfield = header_data.get("title_textfield")
+        if title_textfield is not None:
+            title_textfield.value = None
         EndPoints.chat["chat_body"].current.content.controls.clear()
         e.page.update()
         # 更新 session_id 的相关标记位 (全删除掉)

@@ -63,7 +63,7 @@ class ChatHeader:
         标题文本被外部改写后, 同步测量块以重新定宽
 
         Args:
-        - textfield: 标题的 ft.TextField (即 chat_header 的 controls[0].content)
+        - textfield: 标题的 ft.TextField (即 build_blk_header 挂进 header 容器 data["title_textfield"] 的那份)
         - title:     新的标题文本
 
         Note:
@@ -94,7 +94,7 @@ class ChatHeader:
 
         Return:
         - dict[str, ft.Control]
-          - "title_block":   Container(TextField), 即 chat_header 的 controls[0]
+          - "title_block":   Container(TextField), 标题输入框的外层容器
           - "measure_block": 0x0 裁剪容器, 只用来测量文字自然宽度, 不占位不可见
         - 用 dict 而不是 tuple: 调用方按键取值, 不用猜位置
 
@@ -230,6 +230,14 @@ class ChatHeader:
         header_container = EndPoints.chat["chat_header"].current
         header_container.content = None
         header_container.content = blk_header
+        # 把标题控件引用挂到 header 容器的 data 上, 供跨组件定位 (common / chat_list)
+        # -> 不要用 controls[i] 索引: blk_header 的子控件顺序会变 (测量块插在最前),
+        #    索引错位后赋值会静默落在错误控件上 (data 是 skip_field, 不参与序列化, 无副作用)
+        # -> 与刚挂载的 blk_header 同源, 天然满足「ref / 界面 / 强引用三者一致」
+        header_container.data = {
+            "title_textfield": title_block.content,
+            "measure_text": (title_block.content.data or {}).get("measure_text"),
+        }
 
     @classmethod
     def callback_title_change(cls, e):

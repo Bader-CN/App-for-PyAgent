@@ -486,16 +486,21 @@ class MessageUtilsCommon:
                         session.data["title"] = summary_title
                         chat_header = EndPoints.chat["chat_header"].current
                         if chat_session_id == EndPoints.runtime["session_id_chat_current"] and chat_header is not None:
-                            title_textfield = chat_header.content.controls[0].content
-                            title_textfield.value = summary_title
-                            # 光标钉在开头: 程序化改 value 后 Flutter 会把光标放到末尾,
-                            # 单行 TextField 会横向滚动到光标处, 左侧文字被推出可视区
-                            # -> 不 import ChatHeader: common 层不得反向依赖 components (import 环)
-                            title_textfield.selection = ft.TextSelection(base_offset=0, extent_offset=0)
-                            # 同步测量块, 让标题框按新标题重新定宽
-                            measure_text = (title_textfield.data or {}).get("measure_text")
-                            if measure_text is not None:
-                                measure_text.value = summary_title
+                            # 从 header 容器的 data 取标题控件引用 (由 ChatHeader.build_blk_header 挂载)
+                            # -> 不要用 chat_header.content.controls[i] 索引: 子控件顺序会变,
+                            #    取错控件时赋值会静默落在错误对象上 (不报错、界面不变)
+                            header_data = chat_header.data or {}
+                            title_textfield = header_data.get("title_textfield")
+                            if title_textfield is not None:
+                                title_textfield.value = summary_title
+                                # 光标钉在开头: 程序化改 value 后 Flutter 会把光标放到末尾,
+                                # 单行 TextField 会横向滚动到光标处, 左侧文字被推出可视区
+                                # -> 不 import ChatHeader: common 层不得反向依赖 components (import 环)
+                                title_textfield.selection = ft.TextSelection(base_offset=0, extent_offset=0)
+                                # 同步测量块, 让标题框按新标题重新定宽
+                                measure_text = header_data.get("measure_text")
+                                if measure_text is not None:
+                                    measure_text.value = summary_title
                         break
                 EndPoints.root["page"].update()
                 # 保持数据 (sessions 数据类型为 list)
